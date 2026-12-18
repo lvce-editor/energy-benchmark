@@ -1,0 +1,77 @@
+name: Probe energy counters
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Probe (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-26.04, ubuntu-24.04, ubuntu-24.04-arm]
+    steps:
+      - name: CPU and virtualization
+        run: |
+          lscpu || true
+          systemd-detect-virt || true
+          cat /sys/class/dmi/id/sys_vendor /sys/class/dmi/id/product_name 2>/dev/null || true
+      - name: powercap / RAPL
+        run: |
+          ls -laR /sys/class/powercap 2>&1 | head -50 || true
+          for f in /sys/class/powercap/*/energy_uj; do echo "$f: $(sudo cat $f 2>&1)"; done || true
+          sudo modprobe intel_rapl_common 2>&1 || true
+          sudo modprobe intel_rapl_msr 2>&1 || true
+          sudo modprobe rapl 2>&1 || true
+          ls /sys/class/powercap 2>&1 || true
+          for f in /sys/class/powercap/*/energy_uj; do echo "$f: $(sudo cat $f 2>&1)"; done || true
+      - name: perf power events
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq linux-tools-common "linux-tools-$(uname -r)" msr-tools >/dev/null 2>&1 || sudo apt-get install -y -qq linux-tools-generic msr-tools >/dev/null 2>&1 || true
+          ls /sys/bus/event_source/devices/ || true
+          ls /sys/bus/event_source/devices/power/events 2>&1 || true
+          sudo perf list 2>&1 | grep -i -E 'power|energy' || echo "no power events in perf list"
+          sudo perf stat -a -e power/energy-pkg/ sleep 1 2>&1 || true
+          sudo perf stat -a -e cycles,instructions sleep 1 2>&1 || true
+      - name: MSR energy registers
+        run: |
+          sudo modprobe msr 2>&1 || true
+          ls /dev/cpu/0/msr 2>&1 || true
+          # MSR_PKG_ENERGY_STATUS (Intel) and AMD core/package energy
+          sudo rdmsr -p0 0x611 2>&1 || true
+          sudo rdmsr -p0 0xc001029b 2>&1 || true
+      - name: hwmon and battery
+        run: |
+          for d in /sys/class/hwmon/*; do echo "$d $(cat $d/name 2>/dev/null)"; ls $d; done 2>&1 || true
+          ls /sys/class/power_supply 2>&1 || true
+
+  macos:
+    name: Probe (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-latest, macos-15, macos-15-intel]
+    steps:
+      - name: Host
+        run: |
+          sw_vers; uname -a; sysctl -n machdep.cpu.brand_string; sysctl kern.hv_vmm_present || true
+          system_profiler SPHardwareDataType || true
+      - name: powermetrics
+        run: |
+          sudo powermetrics -n 2 -i 1000 --samplers cpu_power,gpu_power,ane_power 2>&1 | head -80 || true
+          echo ----- tasks
+          sudo powermetrics -n 1 -i 1000 --samplers tasks --show-process-energy 2>&1 | head -40 || true
+          echo ----- smc
+          sudo powermetrics -n 1 -i 1000 --samplers smc 2>&1 | head -40 || true
+      - name: top power column and battery
+        run: |
+          top -l 2 -s 1 -stats pid,command,cpu,power -n 10 2>&1 | tail -15 || true
+          pmset -g batt 2>&1 || true
+          ioreg -rn AppleSmartBattery 2>&1 | head -20 || true
