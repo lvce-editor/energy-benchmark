@@ -22,6 +22,10 @@ SCENARIOS = ("idle", "typing")
 TYPING_WORD = "lorem "
 TYPING_MARKER = "lorem lorem"
 VSCODE_FAMILY = {"vscode", "cursor"}
+# Self-updates are not steady-state editor work: Cursor's ShipIt replaced its
+# own bundle in the middle of a measurement before this was set.
+VSCODE_SETTINGS = {"update.mode": "none"}
+THEIA_SETTINGS = {"security.workspace.trust.enabled": False, "workbench.startupEditor": "none"}
 CURSOR_WELCOME_VALUES = {
     "cursorai/donotchange/privacyMode": "true",
     "workbench.services.onFirstStartupService.isVeryFirstTime": "false",
@@ -67,7 +71,8 @@ def command_for(editor, executable, home, workspace, fixture):
     if editor_id in VSCODE_FAMILY:
         return [str(executable), "--user-data-dir", profile, "--extensions-dir", str(home / "extensions"),
                 "--disable-extensions", "--disable-workspace-trust", "--skip-welcome", "--skip-release-notes",
-                "--new-window", str(workspace), str(fixture)]
+                "--new-window", *(["--skip-onboarding", "--suppress-popups-on-startup"] if editor_id == "cursor" else []),
+                str(workspace), str(fixture)]
     if editor_id == "zed":
         return [str(executable), "--user-data-dir", profile, str(fixture)]
     if editor_id == "theia":
@@ -138,7 +143,8 @@ def prepare_cursor_profile(executable, home, workspace, environment):
     process = None
     try:
         process = subprocess.Popen([str(executable), "--user-data-dir", str(home / "profile"), "--extensions-dir",
-                                    str(home / "extensions"), "--disable-extensions", str(workspace)],
+                                    str(home / "extensions"), "--disable-extensions", "--skip-onboarding",
+                                    "--suppress-popups-on-startup", str(workspace)],
                                    env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                    start_new_session=True)
         deadline = time.monotonic() + 60
@@ -154,6 +160,38 @@ def prepare_cursor_profile(executable, home, workspace, environment):
     with sqlite3.connect(database, timeout=10) as connection:
         connection.executemany("INSERT OR REPLACE INTO ItemTable (key, value) VALUES (?, ?)",
                                CURSOR_WELCOME_VALUES.items())
+
+
+def prepare_profile(editor, home, environment):
+    if editor["id"] in VSCODE_FAMILY:
+        settings = home / "profile/User/settings.json"
+        settings.parent.mkdir(parents=True, exist_ok=True)
+        settings.write_text(json.dumps(VSCODE_SETTINGS, indent=2) + "\n")
+    if editor["id"] == "theia":
+        # Theia's backend resolves its config directory from HOME / THEIA_CONFIG_DIR.
+        config = home / ".theia-ide"
+        config.mkdir(parents=True, exist_ok=True)
+        (config / "settings.json").write_text(json.dumps(THEIA_SETTINGS, indent=2) + "\n")
+        environment["HOME"] = str(home)
+        environment["THEIA_CONFIG_DIR"] = str(config)
+
+
+def after_ready(editor, window_pid, fixture):
+    """Bring the fixture into a focused editor where a launch argument cannot."""
+    if editor["id"] == "zed":
+        # Zed asks whether to trust the new worktree; Return accepts ("Trust and Continue").
+        focus(window_pid)
+        osascript('tell application "System Events" to key code 36')
+        time.sleep(2)
+    if editor["id"] == "theia":
+        # Theia opens the folder only; use Quick Open to open the fixture file.
+        focus(window_pid)
+        osascript('tell application "System Events" to keystroke "p" using command down')
+        time.sleep(2)
+        osascript(f'tell application "System Events" to keystroke "{fixture.name}"')
+        time.sleep(2)
+        osascript('tell application "System Events" to key code 36')
+        time.sleep(3)
 
 
 def screenshot(path):
@@ -213,6 +251,7 @@ def trial(editor, scenario, settle_seconds, sample_seconds, screens):
         stdout_path, stderr_path = home / "stdout.log", home / "stderr.log"
         process = None
         try:
+            prepare_profile(editor, home, environment)
             if editor["id"] == "cursor":
                 prepare_cursor_profile(executable, home, workspace, environment)
             with stdout_path.open("w") as stdout, stderr_path.open("w") as stderr:
@@ -221,6 +260,7 @@ def trial(editor, scenario, settle_seconds, sample_seconds, screens):
                                            start_new_session=True)
             window = wait_for_window(process, app, timeout=90)
             focus(window["pid"])
+            after_ready(editor, window["pid"], fixture)
             time.sleep(settle_seconds)
             screenshot(screens / f"{editor['id']}-{scenario}-ready.png")
             if scenario == "typing":
