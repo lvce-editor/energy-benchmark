@@ -34,12 +34,12 @@ CURSOR_WELCOME_VALUES = {
         {"authenticationSettings": {"githubLoggedIn": False}}, separators=(",", ":")
     ),
 }
-FIXTURE = """// Energy benchmark fixture.
-export function add(left, right) {
-  return left + right
-}
+# Plain text on purpose: a source file starts language tooling that differs per
+# editor (Zed ran `npm install` for a JS language server in every fresh profile),
+# which would measure first-run downloads instead of the editor.
+FIXTURE = """Energy benchmark fixture.
 
-export const values = [1, 2, 3, 4, 5].map((value) => add(value, 1))
+This plain text file is opened by every editor in the benchmark.
 """
 
 
@@ -245,7 +245,7 @@ def trial(editor, scenario, settle_seconds, sample_seconds, screens):
         home = Path(directory)
         workspace = home / "workspace"
         workspace.mkdir()
-        fixture = workspace / "energy.js"
+        fixture = workspace / "energy.txt"
         fixture.write_text(FIXTURE)
         environment = {**os.environ, "ELECTRON_NO_ATTACH_CONSOLE": "1"}
         stdout_path, stderr_path = home / "stdout.log", home / "stderr.log"

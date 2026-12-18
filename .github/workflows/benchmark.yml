@@ -1,6 +1,11 @@
 name: Energy benchmark
 
 on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '41 4 * * 2'
   workflow_dispatch:
     inputs:
       editors:
@@ -72,10 +77,14 @@ jobs:
       - name: Measure
         if: steps.select.outputs.run == 'true'
         run: |
-          python3 scripts/benchmark.py --editor "${{ matrix.editor }}" \
-            --repeats "${{ inputs.repeats || '3' }}" \
-            --idle-seconds "${{ inputs.idle-seconds || '120' }}" \
-            --typing-seconds "${{ inputs.typing-seconds || '60' }}"
+          if [[ "${{ github.event_name }}" == pull_request ]]; then
+            python3 scripts/benchmark.py --editor "${{ matrix.editor }}" --repeats 1 --idle-seconds 60 --typing-seconds 30
+          else
+            python3 scripts/benchmark.py --editor "${{ matrix.editor }}" \
+              --repeats "${{ inputs.repeats || '3' }}" \
+              --idle-seconds "${{ inputs.idle-seconds || '120' }}" \
+              --typing-seconds "${{ inputs.typing-seconds || '60' }}"
+          fi
       - uses: actions/upload-artifact@v5
         if: always() && steps.select.outputs.run == 'true'
         with:
@@ -83,3 +92,49 @@ jobs:
           path: results/
           if-no-files-found: error
           retention-days: 90
+
+  report:
+    name: benchmark
+    needs: benchmark
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Run accounting tests
+        run: python3 -m unittest discover -s tests
+      - name: Download all editor results
+        if: needs.benchmark.result == 'success'
+        uses: actions/download-artifact@v5
+        with:
+          pattern: energy-*
+          path: results/editors
+      - name: Build and validate report
+        if: needs.benchmark.result == 'success' && inputs.editors == ''
+        env:
+          BENCHMARK_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          BENCHMARK_COMMIT: ${{ github.sha }}
+        run: python3 scripts/report.py --run-url "$BENCHMARK_RUN_URL" --commit "$BENCHMARK_COMMIT"
+      - name: Upload Pages artifact
+        if: needs.benchmark.result == 'success' && inputs.editors == '' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: .tmp/pages
+      - name: Require editor matrix success
+        if: needs.benchmark.result != 'success'
+        run: exit 1
+
+  deploy:
+    name: Deploy Pages
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && inputs.editors == ''
+    needs: [benchmark, report]
+    runs-on: ubuntu-26.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@v5
+      - uses: actions/deploy-pages@v4
+        id: deployment

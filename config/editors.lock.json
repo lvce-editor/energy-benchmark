@@ -24,7 +24,8 @@
     "platform": "macos-arm64",
     "archive": "Cursor-3.33.38-darwin-arm64.dmg",
     "url": "https://downloads.cursor.com/production/a8bfc87b85413db79ee7568771c0de26b85f5150/darwin/arm64/Cursor-darwin-arm64.dmg",
-    "sha256": "00f988f56644c036906b3a5e54c9e7c8af1203d4413f8a408d1095ee30a61fa6"
+    "sha256": "00f988f56644c036906b3a5e54c9e7c8af1203d4413f8a408d1095ee30a61fa6",
+    "notes": "The pinned macOS bundle is named \"Grok Build.app\"; its processes are still named Cursor."
   },
   {
     "id": "zed",
