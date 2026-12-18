@@ -1,0 +1,295 @@
+"""Measure energy proxies for one installed editor on macOS."""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from pathlib import Path
+import platform
+import signal
+import sqlite3
+import subprocess
+import tempfile
+import time
+
+from energy import attribute_samples, detect_source, editor_processes, parse_ps, split_plists
+
+ROOT = Path(__file__).resolve().parent.parent
+LOCK = ROOT / "config/editors.lock.json"
+APPS = ROOT / ".tmp/apps"
+WINDOWS = ROOT / ".tmp/windows"
+SCENARIOS = ("idle", "typing")
+TYPING_WORD = "lorem "
+TYPING_MARKER = "lorem lorem"
+VSCODE_FAMILY = {"vscode", "cursor"}
+CURSOR_WELCOME_VALUES = {
+    "cursorai/donotchange/privacyMode": "true",
+    "workbench.services.onFirstStartupService.isVeryFirstTime": "false",
+    "cursorAuth/stripeMembershipType": "free",
+    "src.vs.platform.reactivestorage.browser.reactiveStorageServiceImpl.persistentStorage.applicationUser": json.dumps(
+        {"authenticationSettings": {"githubLoggedIn": False}}, separators=(",", ":")
+    ),
+}
+FIXTURE = """// Energy benchmark fixture.
+export function add(left, right) {
+  return left + right
+}
+
+export const values = [1, 2, 3, 4, 5].map((value) => add(value, 1))
+"""
+
+
+class TrialError(RuntimeError):
+    pass
+
+
+def load_editor(editor_id):
+    for editor in json.loads(LOCK.read_text()):
+        if editor["id"] == editor_id:
+            return editor
+    raise ValueError(f"unknown editor: {editor_id}")
+
+
+def installed(editor):
+    manifest_path = APPS / editor["id"] / "install.json"
+    if not manifest_path.exists():
+        raise FileNotFoundError(f"install first: python3 scripts/install.py --editors {editor['id']}")
+    manifest = json.loads(manifest_path.read_text())
+    app = APPS / editor["id"] / manifest["app"]
+    return app, APPS / editor["id"] / manifest["executable"]
+
+
+def command_for(editor, executable, home, workspace, fixture):
+    profile = str(home / "profile")
+    editor_id = editor["id"]
+    if editor_id == "lvce":
+        return [str(executable), "--user-data-dir", profile, str(fixture)]
+    if editor_id in VSCODE_FAMILY:
+        return [str(executable), "--user-data-dir", profile, "--extensions-dir", str(home / "extensions"),
+                "--disable-extensions", "--disable-workspace-trust", "--skip-welcome", "--skip-release-notes",
+                "--new-window", str(workspace), str(fixture)]
+    if editor_id == "zed":
+        return [str(executable), "--user-data-dir", profile, str(fixture)]
+    if editor_id == "theia":
+        return [str(executable), str(workspace)]
+    raise ValueError(f"no launch adapter for {editor_id}")
+
+
+def terminate(process):
+    if not process:
+        return
+    for sig, timeout in ((signal.SIGTERM, 10), (signal.SIGKILL, 5)):
+        try:
+            os.killpg(process.pid, sig)
+        except ProcessLookupError:
+            return
+        try:
+            process.wait(timeout=timeout)
+            return
+        except subprocess.TimeoutExpired:
+            continue
+
+
+def kill_stragglers(app):
+    """Helpers re-parented to launchd survive killpg; stop anything still running from the bundle."""
+    subprocess.run(["pkill", "-9", "-f", str(app)], check=False)
+
+
+def snapshot(root_pid, app):
+    text = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,comm="], capture_output=True, text=True, check=True).stdout
+    return editor_processes(parse_ps(text), root_pid, str(app))
+
+
+def windows():
+    result = subprocess.run([str(WINDOWS)], capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        raise TrialError(f"window helper failed: {result.stderr.strip()}")
+    return json.loads(result.stdout)
+
+
+def wait_for_window(process, app, timeout):
+    """Ready means a normal-layer, editor-sized window owned by the editor's process tree."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if process.poll() is not None:
+            raise TrialError(f"editor exited during startup ({process.returncode})")
+        pids = snapshot(process.pid, app)
+        for window in windows():
+            if window["pid"] in pids and window["layer"] == 0 and window["width"] >= 400 and window["height"] >= 300:
+                return window
+        time.sleep(0.5)
+    raise TrialError(f"no editor window appeared within {timeout} s")
+
+
+def osascript(script):
+    result = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        raise TrialError(f"osascript failed: {result.stderr.strip()}")
+    return result.stdout.strip()
+
+
+def focus(pid):
+    osascript(f'tell application "System Events" to set frontmost of (first process whose unix id is {pid}) to true')
+
+
+def prepare_cursor_profile(executable, home, workspace, environment):
+    """Initialize Cursor once, then seed its version-specific welcome state (as in idle-cpu)."""
+    database = home / "profile/User/globalStorage/state.vscdb"
+    process = None
+    try:
+        process = subprocess.Popen([str(executable), "--user-data-dir", str(home / "profile"), "--extensions-dir",
+                                    str(home / "extensions"), "--disable-extensions", str(workspace)],
+                                   env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                   start_new_session=True)
+        deadline = time.monotonic() + 60
+        while not database.exists() and time.monotonic() < deadline:
+            if process.poll() is not None:
+                raise TrialError(f"Cursor exited while creating its profile ({process.returncode})")
+            time.sleep(0.25)
+        if not database.exists():
+            raise TrialError("Cursor did not create its profile database")
+        time.sleep(2)
+    finally:
+        terminate(process)
+    with sqlite3.connect(database, timeout=10) as connection:
+        connection.executemany("INSERT OR REPLACE INTO ItemTable (key, value) VALUES (?, ?)",
+                               CURSOR_WELCOME_VALUES.items())
+
+
+def screenshot(path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["screencapture", "-x", str(path)], check=False, capture_output=True)
+
+
+def measure(process, app, seconds, scenario, focus_pid):
+    """Run powermetrics for ``seconds`` while tracking the editor tree (and typing, if asked)."""
+    with tempfile.NamedTemporaryFile(prefix="powermetrics-", suffix=".plist", delete=False) as output:
+        output_path = Path(output.name)
+    seen: dict[int, str] = {}
+    typed = 0
+    with output_path.open("wb") as sink:
+        sampler = subprocess.Popen(
+            ["sudo", "-n", "powermetrics", "--samplers", "tasks", "--show-process-energy",
+             "-i", "1000", "-n", str(int(seconds)), "-f", "plist"],
+            stdout=sink, stderr=subprocess.PIPE)
+        next_key = time.monotonic()
+        deadline = time.monotonic() + seconds + 30
+        while sampler.poll() is None:
+            if time.monotonic() > deadline:
+                sampler.kill()
+                raise TrialError("powermetrics did not finish")
+            if process.poll() is not None:
+                sampler.kill()
+                raise TrialError(f"editor exited during measurement ({process.returncode})")
+            seen.update(snapshot(process.pid, app))
+            if scenario == "typing" and time.monotonic() >= next_key:
+                osascript(f'tell application "System Events" to keystroke "{TYPING_WORD}"')
+                typed += 1
+                next_key += 1.0
+            time.sleep(0.25)
+        stderr = sampler.stderr.read().decode(errors="replace")
+    if sampler.returncode != 0:
+        raise TrialError(f"powermetrics failed ({sampler.returncode}): {stderr[-2000:]}")
+    data = output_path.read_bytes()
+    output_path.unlink()
+    samples = split_plists(data)
+    result = attribute_samples(samples, set(seen))
+    result["trackedProcesses"] = {str(pid): name for pid, name in sorted(seen.items())}
+    first_task = next((task for sample in samples for task in sample.get("tasks", []) if task.get("pid") in seen), {})
+    result["powermetricsTaskKeys"] = sorted(first_task)
+    result["typedChunks"] = typed
+    return result
+
+
+def trial(editor, scenario, settle_seconds, sample_seconds, screens):
+    app, executable = installed(editor)
+    with tempfile.TemporaryDirectory(prefix=f"energy-{editor['id']}-") as directory:
+        home = Path(directory)
+        workspace = home / "workspace"
+        workspace.mkdir()
+        fixture = workspace / "energy.js"
+        fixture.write_text(FIXTURE)
+        environment = {**os.environ, "ELECTRON_NO_ATTACH_CONSOLE": "1"}
+        stdout_path, stderr_path = home / "stdout.log", home / "stderr.log"
+        process = None
+        try:
+            if editor["id"] == "cursor":
+                prepare_cursor_profile(executable, home, workspace, environment)
+            with stdout_path.open("w") as stdout, stderr_path.open("w") as stderr:
+                process = subprocess.Popen(command_for(editor, executable, home, workspace, fixture),
+                                           cwd=workspace, env=environment, stdout=stdout, stderr=stderr,
+                                           start_new_session=True)
+            window = wait_for_window(process, app, timeout=90)
+            focus(window["pid"])
+            time.sleep(settle_seconds)
+            screenshot(screens / f"{editor['id']}-{scenario}-ready.png")
+            if scenario == "typing":
+                focus(window["pid"])
+            result = measure(process, app, sample_seconds, scenario, window["pid"])
+            if scenario == "typing":
+                focus(window["pid"])
+                osascript('tell application "System Events" to keystroke "s" using command down')
+                time.sleep(3)
+                screenshot(screens / f"{editor['id']}-{scenario}-end.png")
+                if TYPING_MARKER not in fixture.read_text():
+                    raise TrialError("typed text was not saved to the fixture; keystrokes did not reach the editor")
+            result.update({"valid": True, "pid": process.pid, "windowOwnerPid": window["pid"]})
+            return result
+        except (OSError, ValueError, TrialError, subprocess.SubprocessError) as error:
+            screenshot(screens / f"{editor['id']}-{scenario}-error.png")
+            return {"valid": False, "error": str(error), "pid": process.pid if process else None,
+                    "stdout": stdout_path.read_text(errors="replace")[-4000:] if stdout_path.exists() else "",
+                    "stderr": stderr_path.read_text(errors="replace")[-4000:] if stderr_path.exists() else ""}
+        finally:
+            terminate(process)
+            kill_stragglers(app)
+            time.sleep(2)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--editor", required=True)
+    parser.add_argument("--scenarios", default=",".join(SCENARIOS))
+    parser.add_argument("--repeats", type=int, default=3)
+    parser.add_argument("--settle-seconds", type=float, default=20)
+    parser.add_argument("--idle-seconds", type=int, default=120)
+    parser.add_argument("--typing-seconds", type=int, default=60)
+    parser.add_argument("--output", type=Path, default=ROOT / "results/results.json")
+    args = parser.parse_args()
+    scenarios = args.scenarios.split(",")
+    if set(scenarios) - set(SCENARIOS) or args.repeats < 1 or args.idle_seconds < 1 or args.typing_seconds < 1:
+        parser.error("invalid scenario, repeat count or interval")
+    source = detect_source()
+    if source != "powermetrics-tasks":
+        parser.error(f"benchmark.py measures macOS editors; detected source {source}")
+    editor = load_editor(args.editor)
+    screens = args.output.parent / "screens"
+    results = {}
+    for scenario in scenarios:
+        seconds = args.idle_seconds if scenario == "idle" else args.typing_seconds
+        results[scenario] = []
+        for repeat in range(args.repeats):
+            print(f"{editor['id']} {scenario} trial {repeat + 1}/{args.repeats}", flush=True)
+            result = trial(editor, scenario, args.settle_seconds, seconds, screens)
+            result["repeat"] = repeat + 1
+            print(json.dumps({k: result.get(k) for k in ("valid", "error", "energyImpact", "cpuPercent", "wakeupsPerSecond")}), flush=True)
+            results[scenario].append(result)
+    payload = {
+        "editor": editor,
+        "source": source,
+        "protocol": {"settleSeconds": args.settle_seconds, "idleSeconds": args.idle_seconds,
+                      "typingSeconds": args.typing_seconds, "typing": f"'{TYPING_WORD}' once per second via System Events",
+                      "attribution": "launched process tree plus processes running from the app bundle"},
+        "host": {"platform": platform.platform(), "machine": platform.machine(), "python": platform.python_version(),
+                 "cpuCount": os.cpu_count(),
+                 "model": subprocess.run(["sysctl", "-n", "hw.model"], capture_output=True, text=True).stdout.strip()},
+        "scenarios": results,
+    }
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(json.dumps(payload, indent=2) + "\n")
+    if not all(trial["valid"] for trials in results.values() for trial in trials):
+        raise SystemExit("one or more trials were invalid")
+
+
+if __name__ == "__main__":
+    main()

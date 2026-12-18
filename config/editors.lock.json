@@ -1,0 +1,47 @@
+[
+  {
+    "id": "lvce",
+    "name": "LVCE Editor",
+    "version": "v0.129.24",
+    "platform": "macos-arm64",
+    "archive": "lvce-v0.129.24_arm64.dmg",
+    "url": "https://github.com/lvce-editor/lvce-editor/releases/download/v0.129.24/lvce-v0.129.24_arm64.dmg",
+    "sha256": "4adcc335e8526d4ed63e7405fd9cb55092b866e973fd7ad36b9ef659c86cd2fa"
+  },
+  {
+    "id": "vscode",
+    "name": "VS Code",
+    "version": "1.150.0",
+    "platform": "macos-arm64",
+    "archive": "VSCode-1.150.0-darwin-arm64.zip",
+    "url": "https://vscode.download.prss.microsoft.com/dbazure/download/stable/c1c08d4bc39acf595a956a93846b9cd257d466af/VSCode-darwin-arm64.zip",
+    "sha256": "31a90ddefe68a95eb6164aa6e34e9fcbf565ca0fd500f9135fc85629ff1a8a33"
+  },
+  {
+    "id": "cursor",
+    "name": "Cursor",
+    "version": "3.33.38",
+    "platform": "macos-arm64",
+    "archive": "Cursor-3.33.38-darwin-arm64.dmg",
+    "url": "https://downloads.cursor.com/production/a8bfc87b85413db79ee7568771c0de26b85f5150/darwin/arm64/Cursor-darwin-arm64.dmg",
+    "sha256": "00f988f56644c036906b3a5e54c9e7c8af1203d4413f8a408d1095ee30a61fa6"
+  },
+  {
+    "id": "zed",
+    "name": "Zed",
+    "version": "v1.32.0",
+    "platform": "macos-arm64",
+    "archive": "Zed-v1.32.0-aarch64.dmg",
+    "url": "https://github.com/zed-industries/zed/releases/download/v1.32.0/Zed-aarch64.dmg",
+    "sha256": "93c3534a5947ad3064ea676ffeb36750e98397b0724c9819c8abb07dbb7ceaae"
+  },
+  {
+    "id": "theia",
+    "name": "Eclipse Theia IDE",
+    "version": "1.77.0",
+    "platform": "macos-arm64",
+    "archive": "TheiaIDE-1.77.0-arm64.dmg",
+    "url": "https://download.eclipse.org/theia/ide/1.77.0/macos-arm/TheiaIDE.dmg",
+    "sha256": "7407e3f6370198355a71c479d988baf2b66df584adaea390f2947a00c03951a9"
+  }
+]

@@ -1,9 +1,9 @@
 name: Probe energy counters
 
+# Manual check of whether hosted runners expose real power counters.
+# Every probe of 2026-12-18 found none; rerun this when runner images change.
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
 
 permissions:
   contents: read

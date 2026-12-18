@@ -1,0 +1,85 @@
+name: Energy benchmark
+
+on:
+  workflow_dispatch:
+    inputs:
+      editors:
+        description: Comma-separated editor ids (empty = all)
+        default: ''
+      repeats:
+        default: '3'
+      idle-seconds:
+        default: '120'
+      typing-seconds:
+        default: '60'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: energy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  benchmark:
+    name: Benchmark (${{ matrix.editor }})
+    runs-on: macos-26
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        editor: [lvce, vscode, cursor, zed, theia]
+    steps:
+      - uses: actions/checkout@v5
+      - name: Skip editors not selected
+        id: select
+        env:
+          SELECTED: ${{ inputs.editors }}
+        run: |
+          if [[ -z "$SELECTED" || ",$SELECTED," == *",${{ matrix.editor }},"* ]]; then echo run=true >> "$GITHUB_OUTPUT"; else echo run=false >> "$GITHUB_OUTPUT"; fi
+      - name: Cache key
+        if: steps.select.outputs.run == 'true'
+        id: archive
+        env:
+          EDITOR: ${{ matrix.editor }}
+        run: |
+          python3 - <<'PYTHON'
+          import hashlib, json, os
+          from pathlib import Path
+          entry = next(e for e in json.loads(Path('config/editors.lock.json').read_text()) if e['id'] == os.environ['EDITOR'])
+          digest = hashlib.sha256(json.dumps(entry, sort_keys=True).encode()).hexdigest()
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              print(f"path=.tmp/apps/{entry['archive']}", file=output)
+              print(f"key=energy-{entry['id']}-{digest}", file=output)
+          PYTHON
+      - uses: actions/cache/restore@v4
+        if: steps.select.outputs.run == 'true'
+        id: archive-cache
+        with:
+          path: ${{ steps.archive.outputs.path }}
+          key: ${{ runner.os }}-${{ runner.arch }}-${{ steps.archive.outputs.key }}
+      - name: Download and verify editor
+        if: steps.select.outputs.run == 'true'
+        run: python3 scripts/install.py --editors "${{ matrix.editor }}"
+      - uses: actions/cache/save@v4
+        if: steps.select.outputs.run == 'true' && steps.archive-cache.outputs.cache-hit != 'true'
+        with:
+          path: ${{ steps.archive.outputs.path }}
+          key: ${{ runner.os }}-${{ runner.arch }}-${{ steps.archive.outputs.key }}
+      - name: Build window helper
+        if: steps.select.outputs.run == 'true'
+        run: swiftc -O scripts/windows.swift -o .tmp/windows
+      - name: Measure
+        if: steps.select.outputs.run == 'true'
+        run: |
+          python3 scripts/benchmark.py --editor "${{ matrix.editor }}" \
+            --repeats "${{ inputs.repeats || '3' }}" \
+            --idle-seconds "${{ inputs.idle-seconds || '120' }}" \
+            --typing-seconds "${{ inputs.typing-seconds || '60' }}"
+      - uses: actions/upload-artifact@v5
+        if: always() && steps.select.outputs.run == 'true'
+        with:
+          name: energy-${{ matrix.editor }}
+          path: results/
+          if-no-files-found: error
+          retention-days: 90
