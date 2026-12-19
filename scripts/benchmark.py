@@ -21,6 +21,8 @@ WINDOWS = ROOT / ".tmp/windows"
 SCENARIOS = ("idle", "typing")
 TYPING_WORD = "lorem "
 TYPING_MARKER = "lorem lorem"
+# The memory optimized LVCE build launches like the regular one.
+LVCE_IDS = {"lvce", "lvce-memory-optimized"}
 VSCODE_FAMILY = {"vscode", "cursor"}
 # Self-updates are not steady-state editor work: Cursor's ShipIt replaced its
 # own bundle in the middle of a measurement before this was set.
@@ -66,7 +68,7 @@ def installed(editor):
 def command_for(editor, executable, home, workspace, fixture):
     profile = str(home / "profile")
     editor_id = editor["id"]
-    if editor_id == "lvce":
+    if editor_id in LVCE_IDS:
         return [str(executable), "--user-data-dir", profile, str(fixture)]
     if editor_id in VSCODE_FAMILY:
         return [str(executable), "--user-data-dir", profile, "--extensions-dir", str(home / "extensions"),

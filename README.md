@@ -63,6 +63,16 @@ Versions are pinned with SHA-256 in [`config/editors.lock.json`](config/editors.
 temporary profile.
 
 - **LVCE Editor**: `--user-data-dir <tmp>`, launched on the file.
+- **LVCE Editor (memory optimized)**: the experimental
+  [`--memory-optimized`](https://github.com/lvce-editor/lvce-editor/blob/main/packages/build/Build-Memory-Optimized.md)
+  build of the same LVCE version (`lvce-memory-optimized-<version>_arm64.dmg`
+  from the same release), launched like LVCE Editor. Installation fails unless the
+  app starts from the combined main process file pinned as `electronMain`, so the
+  regular build cannot be measured by mistake. This build runs the shared process,
+  the file system and file watcher processes and several workers inside other
+  processes, so fewer processes are attributed to it. It also starts with
+  `--disable-gpu`, so it renders in software; that difference is part of the
+  measurement.
 - **VS Code**: isolated user-data and extensions dirs, `--disable-extensions`,
   `--disable-workspace-trust`, `--skip-welcome`, `--skip-release-notes`, and
   `"update.mode": "none"`. Built-in components still run, for example

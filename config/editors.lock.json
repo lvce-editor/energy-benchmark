@@ -2,11 +2,22 @@
   {
     "id": "lvce",
     "name": "LVCE Editor",
-    "version": "v0.129.24",
+    "version": "v0.129.25",
     "platform": "macos-arm64",
-    "archive": "lvce-v0.129.24_arm64.dmg",
-    "url": "https://github.com/lvce-editor/lvce-editor/releases/download/v0.129.24/lvce-v0.129.24_arm64.dmg",
-    "sha256": "4adcc335e8526d4ed63e7405fd9cb55092b866e973fd7ad36b9ef659c86cd2fa"
+    "archive": "lvce-v0.129.25_arm64.dmg",
+    "url": "https://github.com/lvce-editor/lvce-editor/releases/download/v0.129.25/lvce-v0.129.25_arm64.dmg",
+    "sha256": "53b78a31997a6191cf1d4f2320a7c37c4f1470cc545f9daabbb6c1fa4487e661"
+  },
+  {
+    "id": "lvce-memory-optimized",
+    "name": "LVCE Editor (memory optimized)",
+    "version": "v0.129.25",
+    "platform": "macos-arm64",
+    "archive": "lvce-memory-optimized-v0.129.25_arm64.dmg",
+    "url": "https://github.com/lvce-editor/lvce-editor/releases/download/v0.129.25/lvce-memory-optimized-v0.129.25_arm64.dmg",
+    "sha256": "d5c165ef90c742b1643b8df2379f08c6cab649fb13853a1f655db2e4547e0601",
+    "electronMain": "packages/shared-process/dist-memory-optimized/mainProcessMain.js",
+    "notes": "Experimental --memory-optimized build of the same LVCE release; starts with --disable-gpu."
   },
   {
     "id": "vscode",
