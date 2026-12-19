@@ -45,6 +45,20 @@ def find_app(directory, wanted=None):
     return apps[0]
 
 
+def check_entry_point(entry, app):
+    """Prove that an Electron build such as LVCE's memory optimized one starts from the expected file."""
+    expected = entry.get("electronMain")
+    if not expected:
+        return None
+    package_json = app / "Contents/Resources/app/package.json"
+    actual = json.loads(package_json.read_text()).get("main")
+    if actual != expected:
+        raise ValueError(f"{entry['id']} starts from {actual!r} instead of {expected!r}")
+    if not (package_json.parent / expected).is_file():
+        raise FileNotFoundError(f"{entry['id']} entry point is missing: {expected}")
+    return actual
+
+
 def app_executable(app):
     info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
     executable = app / "Contents/MacOS" / info["CFBundleExecutable"]
@@ -77,6 +91,9 @@ def extract(entry, archive, destination):
     executable, info = app_executable(app)
     manifest = {"app": app.name, "executable": str(executable.relative_to(destination)),
                 "bundleId": info.get("CFBundleIdentifier"), "bundleVersion": info.get("CFBundleShortVersionString")}
+    electron_main = check_entry_point(entry, app)
+    if electron_main:
+        manifest["electronMain"] = electron_main
     (destination / "install.json").write_text(json.dumps(manifest, indent=2) + "\n")
     return manifest
 

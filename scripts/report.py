@@ -85,7 +85,8 @@ def summarize(results: list[dict]) -> list[dict]:
 def bar_chart(entries: list[dict], scenario: str, key: str, label: str, fmt: str) -> str:
     rows = sorted((e for e in entries if scenario in e["scenarios"]),
                   key=lambda e: e["scenarios"][scenario]["median"][key])
-    width, row_height, left, right = 760, 30, 190, 90
+    # The label column fits the longest editor name, "LVCE Editor (memory optimized)".
+    width, row_height, left, right = 760, 30, 240, 90
     height = row_height * len(rows) + 20
     maximum = max((e["scenarios"][scenario]["median"][key] for e in rows), default=0) or 1
     parts = [f'<svg class="chart" viewBox="0 0 {width} {height}" role="img" xmlns="http://www.w3.org/2000/svg">',

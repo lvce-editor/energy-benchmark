@@ -33,7 +33,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        editor: [lvce, vscode, cursor, zed, theia]
+        editor: [lvce, lvce-memory-optimized, vscode, cursor, zed, theia]
     steps:
       - uses: actions/checkout@v5
       - name: Skip editors not selected
