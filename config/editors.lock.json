@@ -2,20 +2,20 @@
   {
     "id": "lvce",
     "name": "LVCE Editor",
-    "version": "v0.129.25",
+    "version": "v0.130.1",
     "platform": "macos-arm64",
-    "archive": "lvce-v0.129.25_arm64.dmg",
-    "url": "https://github.com/lvce-editor/lvce-editor/releases/download/v0.129.25/lvce-v0.129.25_arm64.dmg",
-    "sha256": "53b78a31997a6191cf1d4f2320a7c37c4f1470cc545f9daabbb6c1fa4487e661"
+    "archive": "lvce-v0.130.1_arm64.dmg",
+    "url": "https://github.com/lvce-editor/lvce-editor/releases/download/v0.130.1/lvce-v0.130.1_arm64.dmg",
+    "sha256": "0f2b6451f91a0d2f4f06ea2179d5deacad13d5fa6573fa3cdf57e596326240ab"
   },
   {
     "id": "lvce-memory-optimized",
     "name": "LVCE Editor (memory optimized)",
-    "version": "v0.129.25",
+    "version": "v0.130.1",
     "platform": "macos-arm64",
-    "archive": "lvce-memory-optimized-v0.129.25_arm64.dmg",
-    "url": "https://github.com/lvce-editor/lvce-editor/releases/download/v0.129.25/lvce-memory-optimized-v0.129.25_arm64.dmg",
-    "sha256": "d5c165ef90c742b1643b8df2379f08c6cab649fb13853a1f655db2e4547e0601",
+    "archive": "lvce-memory-optimized-v0.130.1_arm64.dmg",
+    "url": "https://github.com/lvce-editor/lvce-editor/releases/download/v0.130.1/lvce-memory-optimized-v0.130.1_arm64.dmg",
+    "sha256": "f029c04ae969c95b6f04ab3456aae6f973fbd437b29cf4481cf967c034a68e51",
     "electronMain": "packages/shared-process/dist-memory-optimized/mainProcessMain.js",
     "notes": "Experimental --memory-optimized build of the same LVCE release; starts with --disable-gpu."
   },
