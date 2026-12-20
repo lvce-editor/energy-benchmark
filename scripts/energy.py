@@ -51,6 +51,7 @@ def attribute_samples(samples: list[dict], pids: set[int]) -> dict:
         raise ValueError("powermetrics produced no samples")
     per_sample = []
     matched_names: dict[int, str] = {}
+    per_process: dict[int, dict[str, float]] = {}
     for index, sample in enumerate(samples):
         tasks = sample.get("tasks")
         if not isinstance(tasks, list):
@@ -65,6 +66,9 @@ def attribute_samples(samples: list[dict], pids: set[int]) -> dict:
                 if key not in task:
                     raise ValueError(f"powermetrics task {pid} has no {key}; was --show-process-energy passed?")
                 totals[key] += _number(task[key])
+            process_totals = per_process.setdefault(pid, {key: 0.0 for key in TASK_RATE_KEYS})
+            for key in TASK_RATE_KEYS:
+                process_totals[key] += _number(task[key])
             matched_names[pid] = task.get("name", "")
         totals["elapsedSeconds"] = _number(elapsed_ns) / 1e9 if elapsed_ns is not None else None
         totals["matchedTasks"] = sum(1 for task in tasks if task.get("pid") in pids)
@@ -84,7 +88,29 @@ def attribute_samples(samples: list[dict], pids: set[int]) -> dict:
         "idleWakeupsPerSecond": mean["idle_wakeups_per_s"],
         "perSample": per_sample,
         "matchedProcesses": {str(pid): name for pid, name in sorted(matched_names.items())},
+        # Means over all samples, so the processes add up to the totals above.
+        "perProcess": {str(pid): _rates(per_process[pid], count) for pid in sorted(per_process)},
     }
+
+
+def _rates(totals: dict[str, float], count: int) -> dict[str, float]:
+    return {
+        "energyImpact": totals["energy_impact"] / count,
+        "cpuPercent": totals["cputime_ms_per_s"] / count / 10,
+        "wakeupsPerSecond": (totals["intr_wakeups_per_s"] + totals["idle_wakeups_per_s"]) / count,
+    }
+
+
+def process_role(args: str) -> str:
+    """Chromium process role from its command line: ``main``, ``renderer``, ``gpu-process``, ``utility:<sub type>``."""
+    role = "main"
+    sub_type = ""
+    for argument in args.split():
+        if argument.startswith("--type="):
+            role = argument.removeprefix("--type=")
+        elif argument.startswith("--utility-sub-type="):
+            sub_type = argument.removeprefix("--utility-sub-type=")
+    return f"{role}:{sub_type}" if role == "utility" and sub_type else role
 
 
 # ---------------------------------------------------------------- process tree
