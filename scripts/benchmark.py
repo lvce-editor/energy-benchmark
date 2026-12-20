@@ -110,8 +110,10 @@ def command_for(editor, executable, home, workspace, fixture):
         # LightEdit (-e) opens the single file without creating or indexing a project.
         return [str(executable), "nosplash", "dontReopenProjects", "-e", str(fixture)]
     if editor_id == "eclipse":
+        # The fixture is sent to the running instance in after_ready: the macOS
+        # launcher ignores --launcher.openFile.
         return [str(executable), "-nosplash", "-data", str(home / "eclipse-workspace"),
-                "-configuration", str(home / "eclipse-configuration"), "--launcher.openFile", str(fixture)]
+                "-configuration", str(home / "eclipse-configuration")]
     if editor_id == "lapce":
         # Without --wait, Lapce relaunches itself detached and the launched process exits.
         return [str(executable), "--new", "--wait", str(fixture)]
@@ -226,8 +228,10 @@ def prepare_profile(editor, app, home, environment):
         for name, values in ECLIPSE_PREFERENCES.items():
             (preferences / name).write_text("eclipse.preferences.version=1\n" + values)
         # The launcher passes eclipse.ini's -vmargs to the in-process JVM; Java
-        # takes user.home from the passwd database, not HOME.
-        environment["JAVA_TOOL_OPTIONS"] = f"-Duser.home={home}"
+        # takes user.home from the passwd database, not HOME. Oomph opens the
+        # eclipse.org sponsor page in the browser on the first start of every
+        # fresh configuration unless org.eclipse.oomph.setup.donate is false.
+        environment["JAVA_TOOL_OPTIONS"] = f"-Duser.home={home} -Dorg.eclipse.oomph.setup.donate=false"
     if editor["id"] == "sublime":
         settings = home / "Library/Application Support/Sublime Text/Packages/User/Preferences.sublime-settings"
         settings.parent.mkdir(parents=True)
@@ -245,7 +249,7 @@ def prepare_profile(editor, app, home, environment):
         environment["THEIA_CONFIG_DIR"] = str(config)
 
 
-def after_ready(editor, window_pid, fixture):
+def after_ready(editor, app, window_pid, fixture):
     """Bring the fixture into a focused editor where a launch argument cannot."""
     if editor["id"] == "zed":
         # Zed asks whether to trust the new worktree; Return accepts ("Trust and Continue").
@@ -261,6 +265,19 @@ def after_ready(editor, window_pid, fixture):
         time.sleep(2)
         osascript('tell application "System Events" to key code 36')
         time.sleep(3)
+    if editor["id"] == "eclipse":
+        # An open-documents Apple event to the running instance, as when a file is opened from Finder.
+        subprocess.run(["open", "-a", str(app), str(fixture)], check=True, capture_output=True)
+        time.sleep(5)
+
+
+def window_titles(pid):
+    """Window titles through Accessibility, as evidence of which document each editor shows."""
+    try:
+        return osascript(f'tell application "System Events" to get name of every window of '
+                         f'(first process whose unix id is {pid})')
+    except TrialError as error:
+        return f"unavailable: {error}"
 
 
 def screenshot(path):
@@ -329,7 +346,8 @@ def trial(editor, scenario, settle_seconds, sample_seconds, screens):
                                            start_new_session=True)
             window = wait_for_window(process, app, timeout=90)
             focus(window["pid"])
-            after_ready(editor, window["pid"], fixture)
+            after_ready(editor, app, window["pid"], fixture)
+            titles = window_titles(window["pid"])
             time.sleep(settle_seconds)
             screenshot(screens / f"{editor['id']}-{scenario}-ready.png")
             if scenario == "typing":
@@ -345,7 +363,7 @@ def trial(editor, scenario, settle_seconds, sample_seconds, screens):
             marker = PROFILE_MARKERS.get(editor["id"])
             if marker and not (home / marker).exists():
                 raise TrialError(f"{marker} is missing; the editor did not use the trial profile")
-            result.update({"valid": True, "pid": process.pid, "windowOwnerPid": window["pid"]})
+            result.update({"valid": True, "pid": process.pid, "windowOwnerPid": window["pid"], "windowTitles": titles})
             return result
         except (OSError, ValueError, TrialError, subprocess.SubprocessError) as error:
             screenshot(screens / f"{editor['id']}-{scenario}-error.png")

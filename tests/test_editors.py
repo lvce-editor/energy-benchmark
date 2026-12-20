@@ -73,15 +73,19 @@ class LaunchTest(unittest.TestCase):
         home, workspace, fixture = Path("/tmp/home"), Path("/tmp/home/workspace"), Path("/tmp/home/workspace/energy.txt")
         for editor in EDITORS:
             command = benchmark.command_for(editor, Path("/apps/editor"), home, workspace, fixture)
-            # Theia opens the folder and the fixture afterwards with Quick Open.
-            self.assertIn(str(workspace if editor["id"] == "theia" else fixture), command, editor["id"])
+            # Theia opens the folder and then the fixture with Quick Open; Eclipse
+            # receives the fixture as an open-documents event once it runs.
+            if editor["id"] == "theia":
+                self.assertIn(str(workspace), command)
+            elif editor["id"] != "eclipse":
+                self.assertIn(str(fixture), command, editor["id"])
 
     def test_single_file_editors_open_the_fixture_directly(self):
         home, workspace, fixture = Path("/tmp/home"), Path("/tmp/home/workspace"), Path("/tmp/home/workspace/energy.txt")
         commands = {editor_id: benchmark.command_for(BY_ID[editor_id], Path("/apps/editor"), home, workspace, fixture)
                     for editor_id in ("intellij", "eclipse", "lapce", "sublime")}
         self.assertEqual(commands["intellij"][-2:], ["-e", str(fixture)])
-        self.assertEqual(commands["eclipse"][-2:], ["--launcher.openFile", str(fixture)])
+        self.assertNotIn(str(fixture), commands["eclipse"])
         self.assertIn("/tmp/home/eclipse-workspace", commands["eclipse"])
         self.assertIn("--wait", commands["lapce"])
         self.assertEqual(commands["sublime"], ["/apps/editor", str(fixture)])
@@ -125,7 +129,8 @@ class ProfileTest(unittest.TestCase):
         self.assertEqual((home / "eclipse-configuration/config.ini").read_text(), "osgi=1\n")
         preferences = home / "eclipse-workspace/.metadata/.plugins/org.eclipse.core.runtime/.settings"
         self.assertIn("showIntro=false", (preferences / "org.eclipse.ui.prefs").read_text())
-        self.assertEqual(environment["JAVA_TOOL_OPTIONS"], f"-Duser.home={home}")
+        self.assertEqual(environment["JAVA_TOOL_OPTIONS"].split(),
+                         [f"-Duser.home={home}", "-Dorg.eclipse.oomph.setup.donate=false"])
 
     def test_sublime_settings_disable_update_checks_and_session_restore(self):
         home, _ = self.prepare("sublime")

@@ -92,9 +92,12 @@ temporary profile.
   are kept; config, system, plugins and log paths are in the trial directory.
   Update checks are off, and the data-sharing and privacy prompts are skipped.
 - **Eclipse IDE**: the *Eclipse IDE for Java Developers* package with its bundled
-  Java runtime. It gets a fresh `-data` workspace, a private copy of its
-  `-configuration` area, and opens the file with `--launcher.openFile`. The
-  welcome page, tips and automatic update checks are off.
+  Java runtime. It gets a fresh `-data` workspace and a private copy of its
+  `-configuration` area. The macOS launcher ignores `--launcher.openFile`, so
+  the file is sent to the running instance with `open -a`, as Finder does. The
+  welcome page, tips and automatic update checks are off. So is the eclipse.org
+  sponsor page that Oomph otherwise opens in the browser on the first start of
+  each fresh configuration (`-Dorg.eclipse.oomph.setup.donate=false`).
 - **Lapce**: `--new --wait` on the file.
 - **Sublime Text**: an unregistered evaluation copy, launched on the file, with
   update checks and session restore off.
