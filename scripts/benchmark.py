@@ -24,6 +24,10 @@ TYPING_WORD = "lorem "
 TYPING_MARKER = "lorem lorem"
 # The memory optimized LVCE build launches like the regular one.
 LVCE_IDS = {"lvce", "lvce-memory-optimized"}
+# Diagnostic Chromium trace (--chrome-trace-dir). Tracing adds overhead, so traced
+# runs are marked in the protocol and are never used for the published report.
+CHROME_TRACE_CATEGORIES = ("toplevel", "devtools.timeline", "disabled-by-default-devtools.timeline.frame", "v8.execute",
+                           "disabled-by-default-v8.cpu_profiler", "blink", "cc", "viz", "gpu", "benchmark", "__metadata")
 VSCODE_FAMILY = {"vscode", "cursor", "rscode"}
 # Editors without a profile flag read their settings from the home directory.
 # CoreFoundation ignores HOME but honors CFFIXED_USER_HOME, which also moves
@@ -120,6 +124,12 @@ def command_for(editor, executable, home, workspace, fixture):
     if editor_id == "sublime":
         return [str(executable), str(fixture)]
     raise ValueError(f"no launch adapter for {editor_id}")
+
+
+def chrome_trace_switches(trace_file, seconds):
+    """Chromium startup tracing switches; the trace is written when ``seconds`` after launch have passed."""
+    return [f"--trace-startup={','.join(CHROME_TRACE_CATEGORIES)}", f"--trace-startup-file={trace_file}",
+            f"--trace-startup-duration={int(seconds)}"]
 
 
 def terminate(process):
@@ -340,7 +350,8 @@ def measure(process, app, seconds, scenario, focus_pid):
     return result
 
 
-def trial(editor, scenario, settle_seconds, sample_seconds, screens):
+def trial(editor, scenario, settle_seconds, sample_seconds, screens, chrome_trace=None):
+    """``chrome_trace`` is an optional ``(trace_file, seconds)`` pair for a diagnostic Chromium trace."""
     app, executable = installed(editor)
     with tempfile.TemporaryDirectory(prefix=f"energy-{editor['id']}-") as directory:
         home = Path(directory)
@@ -356,7 +367,10 @@ def trial(editor, scenario, settle_seconds, sample_seconds, screens):
             if editor["id"] == "cursor":
                 prepare_cursor_profile(executable, home, workspace, environment)
             with stdout_path.open("w") as stdout, stderr_path.open("w") as stderr:
-                process = subprocess.Popen(command_for(editor, executable, home, workspace, fixture),
+                command = command_for(editor, executable, home, workspace, fixture)
+                if chrome_trace:
+                    command[1:1] = chrome_trace_switches(*chrome_trace)
+                process = subprocess.Popen(command,
                                            cwd=workspace, env=environment, stdout=stdout, stderr=stderr,
                                            start_new_session=True)
             window = wait_for_window(process, app, timeout=90)
@@ -400,6 +414,10 @@ def main():
     parser.add_argument("--idle-seconds", type=int, default=120)
     parser.add_argument("--typing-seconds", type=int, default=60)
     parser.add_argument("--output", type=Path, default=ROOT / "results/results.json")
+    parser.add_argument("--chrome-trace-dir", type=Path,
+                        help="diagnostic: write a Chromium trace of each LVCE typing trial to this directory")
+    parser.add_argument("--chrome-trace-seconds", type=int, default=50,
+                        help="trace duration from launch; it must end before the typing trial ends")
     args = parser.parse_args()
     scenarios = args.scenarios.split(",")
     if set(scenarios) - set(SCENARIOS) or args.repeats < 1 or args.idle_seconds < 1 or args.typing_seconds < 1:
@@ -415,7 +433,12 @@ def main():
         results[scenario] = []
         for repeat in range(args.repeats):
             print(f"{editor['id']} {scenario} trial {repeat + 1}/{args.repeats}", flush=True)
-            result = trial(editor, scenario, args.settle_seconds, seconds, screens)
+            chrome_trace = None
+            if args.chrome_trace_dir and scenario == "typing" and editor["id"] in LVCE_IDS:
+                args.chrome_trace_dir.mkdir(parents=True, exist_ok=True)
+                trace_file = args.chrome_trace_dir.resolve() / f"{editor['id']}-{scenario}-{repeat + 1}.json"
+                chrome_trace = (trace_file, args.chrome_trace_seconds)
+            result = trial(editor, scenario, args.settle_seconds, seconds, screens, chrome_trace)
             result["repeat"] = repeat + 1
             print(json.dumps({k: result.get(k) for k in ("valid", "error", "energyImpact", "cpuPercent", "wakeupsPerSecond")}), flush=True)
             results[scenario].append(result)
@@ -425,7 +448,8 @@ def main():
         "source": source,
         "protocol": {"settleSeconds": args.settle_seconds, "idleSeconds": args.idle_seconds,
                       "typingSeconds": args.typing_seconds, "typing": f"'{TYPING_WORD}' once per second via System Events",
-                      "attribution": "launched process tree plus processes running from the app bundle"},
+                      "attribution": "launched process tree plus processes running from the app bundle",
+                      "chromeTrace": bool(args.chrome_trace_dir)},
         "host": {"platform": platform.platform(), "machine": platform.machine(), "python": platform.python_version(),
                  "cpuCount": os.cpu_count(),
                  "model": subprocess.run(["sysctl", "-n", "hw.model"], capture_output=True, text=True).stdout.strip()},

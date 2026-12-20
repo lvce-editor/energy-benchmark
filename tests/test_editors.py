@@ -164,3 +164,17 @@ class EntryPointTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ChromeTraceTest(unittest.TestCase):
+    def test_switches_name_categories_file_and_duration(self):
+        switches = benchmark.chrome_trace_switches(Path("/tmp/trace.json"), 50.5)
+        self.assertEqual(switches[1:], ["--trace-startup-file=/tmp/trace.json", "--trace-startup-duration=50"])
+        self.assertTrue(switches[0].startswith("--trace-startup=toplevel,"))
+        self.assertIn("disabled-by-default-devtools.timeline.frame", switches[0])
+
+    def test_traced_runs_never_publish_the_report(self):
+        workflow = (ROOT / ".github/workflows/benchmark.yml").read_text()
+        self.assertEqual(workflow.count("!inputs.chrome-trace"), 3)
+        self.assertIn("${{ inputs.chrome-trace && '--chrome-trace-dir results/traces' || '' }}", workflow)
+
