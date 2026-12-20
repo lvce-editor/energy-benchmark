@@ -6,7 +6,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "scripts"))
 
-from energy import (attribute_samples, detect_source, editor_processes, parse_ps, proc_status_switches,
+from energy import (attribute_samples, detect_source, editor_processes, parse_ps, proc_status_switches, process_role,
                     rapl_delta_uj, rapl_domains, split_plists)
 
 
@@ -30,6 +30,25 @@ class PowermetricsTest(unittest.TestCase):
         self.assertEqual(result["cpuPercent"], 1.5)  # (20 + 10) / 2 ms/s -> percent
         self.assertEqual(result["wakeupsPerSecond"], 4.5)
         self.assertEqual(result["sampledSeconds"], 2.0)
+
+    def test_per_process_means_add_up_to_totals(self):
+        samples = [
+            {"elapsed_ns": 1_000_000_000, "tasks": [task(10, 4.0), task(11, 2.0), task(99, 100.0)]},
+            {"elapsed_ns": 1_000_000_000, "tasks": [task(10, 2.0), task(99, 100.0)]},
+        ]
+        result = attribute_samples(samples, {10, 11})
+        self.assertEqual(result["perProcess"], {
+            "10": {"energyImpact": 3.0, "cpuPercent": 1.0, "wakeupsPerSecond": 3.0},
+            "11": {"energyImpact": 1.0, "cpuPercent": 0.5, "wakeupsPerSecond": 1.5},
+        })
+        self.assertEqual(sum(p["energyImpact"] for p in result["perProcess"].values()), result["energyImpact"])
+
+    def test_process_role_from_command_line(self):
+        self.assertEqual(process_role("/Applications/x.app/Contents/MacOS/Electron --flag"), "main")
+        self.assertEqual(process_role("Electron Helper (Renderer) --type=renderer --lang=en"), "renderer")
+        self.assertEqual(process_role("Electron Helper --type=gpu-process"), "gpu-process")
+        self.assertEqual(process_role("Electron Helper --type=utility --utility-sub-type=node.mojom.NodeService"),
+                         "utility:node.mojom.NodeService")
 
     def test_missing_energy_field_is_invalid_not_zero(self):
         bad = task(10, 1.0)

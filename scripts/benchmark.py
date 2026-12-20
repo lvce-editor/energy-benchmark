@@ -13,7 +13,7 @@ import subprocess
 import tempfile
 import time
 
-from energy import attribute_samples, detect_source, editor_processes, parse_ps, split_plists
+from energy import attribute_samples, detect_source, editor_processes, parse_ps, process_role, split_plists
 
 ROOT = Path(__file__).resolve().parent.parent
 LOCK = ROOT / "config/editors.lock.json"
@@ -145,6 +145,20 @@ def kill_stragglers(app):
 def snapshot(root_pid, app):
     text = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,comm="], capture_output=True, text=True, check=True).stdout
     return editor_processes(parse_ps(text), root_pid, str(app))
+
+
+def process_roles(pids):
+    """Roles (renderer, gpu-process, utility:...) of the tracked processes that are still running."""
+    if not pids:
+        return {}
+    text = subprocess.run(["ps", "-o", "pid=,args=", "-p", ",".join(str(pid) for pid in sorted(pids))],
+                          capture_output=True, text=True, check=False).stdout
+    roles = {}
+    for line in text.splitlines():
+        fields = line.strip().split(None, 1)
+        if fields and fields[0].isdigit():
+            roles[fields[0]] = process_role(fields[1] if len(fields) > 1 else "")
+    return roles
 
 
 def windows():
@@ -319,6 +333,7 @@ def measure(process, app, seconds, scenario, focus_pid):
     samples = split_plists(data)
     result = attribute_samples(samples, set(seen))
     result["trackedProcesses"] = {str(pid): name for pid, name in sorted(seen.items())}
+    result["processRoles"] = process_roles(seen)
     first_task = next((task for sample in samples for task in sample.get("tasks", []) if task.get("pid") in seen), {})
     result["powermetricsTaskKeys"] = sorted(first_task)
     result["typedChunks"] = typed
