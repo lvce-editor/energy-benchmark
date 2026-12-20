@@ -55,5 +55,53 @@
     "archive": "TheiaIDE-1.77.0-arm64.dmg",
     "url": "https://download.eclipse.org/theia/ide/1.77.0/macos-arm/TheiaIDE.dmg",
     "sha256": "7407e3f6370198355a71c479d988baf2b66df584adaea390f2947a00c03951a9"
+  },
+  {
+    "id": "rscode",
+    "name": "RSCode",
+    "version": "v1.151.0.4",
+    "platform": "macos-arm64",
+    "archive": "RSCode-1.151.0.4-darwin-arm64.dmg",
+    "url": "https://github.com/rokartur/rscode/releases/download/v1.151.0.4/RSCode-1.151.0.4-darwin-arm64.dmg",
+    "sha256": "75f8f7fcc55c2fb838e8961a95d4b81615dca9b1b6fdb00e4d29b3d5208e5360"
+  },
+  {
+    "id": "intellij",
+    "name": "IntelliJ IDEA",
+    "version": "2026.3.2",
+    "platform": "macos-arm64",
+    "archive": "idea-2026.3.2-aarch64.dmg",
+    "url": "https://download.jetbrains.com/idea/idea-2026.3.2-aarch64.dmg",
+    "sha256": "f0adb58fcf9bf115f8d5c066684db4e84058b084055e8d3e7058fd6cda2761ba",
+    "notes": "Unified IntelliJ IDEA distribution (build 263.9005.84) without a license, in LightEdit single-file mode with its bundled JetBrains Runtime."
+  },
+  {
+    "id": "eclipse",
+    "name": "Eclipse IDE",
+    "version": "2026-12 R",
+    "platform": "macos-arm64",
+    "archive": "eclipse-java-2026-12-R-macosx-cocoa-aarch64.dmg",
+    "url": "https://download.eclipse.org/technology/epp/downloads/release/2026-12/R/eclipse-java-2026-12-R-macosx-cocoa-aarch64.dmg",
+    "sha256": "e797246289b8a4941389dec5f29f25fb56de1462e76c24e73cd694407ccfe158",
+    "notes": "Eclipse IDE for Java Developers package with its bundled JustJ Java runtime. Its published SHA-512 is c45ecc21a9fba033d84ef250eda015b15d4ec18d5f476801d1ee735c372191097fc1559ad6d2061b41d60c78848cf333d558e634f445491663d5919f41aa49aa."
+  },
+  {
+    "id": "lapce",
+    "name": "Lapce",
+    "version": "v0.4.6",
+    "platform": "macos-universal",
+    "archive": "Lapce-v0.4.6-macos.dmg",
+    "url": "https://github.com/lapce/lapce/releases/download/v0.4.6/Lapce-macos.dmg",
+    "sha256": "d4ba42218148446c265c6a823107a969b3b0dca5e14df834563f2859927228f5"
+  },
+  {
+    "id": "sublime",
+    "name": "Sublime Text",
+    "version": "4 build 4215",
+    "platform": "macos-universal",
+    "archive": "sublime_text_build_4215_mac.zip",
+    "url": "https://download.sublimetext.com/sublime_text_build_4215_mac.zip",
+    "sha256": "a0263f36660f13981bb25b05e968681429ce5f67134876cd9032ffa82e1904d5",
+    "notes": "Unregistered evaluation copy."
   }
 ]

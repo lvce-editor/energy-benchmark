@@ -86,6 +86,23 @@ temporary profile.
 - **Eclipse Theia IDE**: an isolated `THEIA_CONFIG_DIR` with workspace trust off
   and no startup editor. It is opened on the folder, and the file is opened with
   ⌘P.
+- **RSCode**: launched like VS Code, with the same flags and settings.
+- **IntelliJ IDEA**: the unified distribution without a license, in LightEdit mode
+  (`-e`) on the file, so no project is created or indexed. The bundled VM options
+  are kept; config, system, plugins and log paths are in the trial directory.
+  Update checks are off, and the data-sharing and privacy prompts are skipped.
+- **Eclipse IDE**: the *Eclipse IDE for Java Developers* package with its bundled
+  Java runtime. It gets a fresh `-data` workspace, a private copy of its
+  `-configuration` area, and opens the file with `--launcher.openFile`. The
+  welcome page, tips and automatic update checks are off.
+- **Lapce**: `--new --wait` on the file.
+- **Sublime Text**: an unregistered evaluation copy, launched on the file, with
+  update checks and session restore off.
+
+IntelliJ IDEA, Eclipse, Lapce and Sublime Text have no profile flag. They get
+the trial directory as `HOME` and `CFFIXED_USER_HOME`, which also moves
+`~/Library` there, and Java editors get it as `user.home`. A trial is invalid
+unless the editor wrote its profile into the trial directory.
 
 Editors keep their default cursor blinking, because the blink costs energy and every user pays it.
 

@@ -62,6 +62,77 @@ class LaunchTest(unittest.TestCase):
             self.assertEqual(command, ["/apps/Lvce", "--user-data-dir", "/tmp/home/profile", str(fixture)])
 
 
+    def test_rscode_launches_like_vscode_with_an_isolated_profile(self):
+        home, workspace, fixture = Path("/tmp/home"), Path("/tmp/home/workspace"), Path("/tmp/home/workspace/energy.txt")
+        vscode = benchmark.command_for(BY_ID["vscode"], Path("/apps/Code"), home, workspace, fixture)
+        rscode = benchmark.command_for(BY_ID["rscode"], Path("/apps/RSCode"), home, workspace, fixture)
+        self.assertEqual(rscode[1:], vscode[1:])
+        self.assertIn("--user-data-dir", rscode)
+
+    def test_every_editor_has_a_launch_adapter_that_opens_the_fixture(self):
+        home, workspace, fixture = Path("/tmp/home"), Path("/tmp/home/workspace"), Path("/tmp/home/workspace/energy.txt")
+        for editor in EDITORS:
+            command = benchmark.command_for(editor, Path("/apps/editor"), home, workspace, fixture)
+            # Theia opens the folder and the fixture afterwards with Quick Open.
+            self.assertIn(str(workspace if editor["id"] == "theia" else fixture), command, editor["id"])
+
+    def test_single_file_editors_open_the_fixture_directly(self):
+        home, workspace, fixture = Path("/tmp/home"), Path("/tmp/home/workspace"), Path("/tmp/home/workspace/energy.txt")
+        commands = {editor_id: benchmark.command_for(BY_ID[editor_id], Path("/apps/editor"), home, workspace, fixture)
+                    for editor_id in ("intellij", "eclipse", "lapce", "sublime")}
+        self.assertEqual(commands["intellij"][-2:], ["-e", str(fixture)])
+        self.assertEqual(commands["eclipse"][-2:], ["--launcher.openFile", str(fixture)])
+        self.assertIn("/tmp/home/eclipse-workspace", commands["eclipse"])
+        self.assertIn("--wait", commands["lapce"])
+        self.assertEqual(commands["sublime"], ["/apps/editor", str(fixture)])
+
+
+class ProfileTest(unittest.TestCase):
+    def prepare(self, editor_id, app_files=()):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        app, home = root / "Editor.app", root / "home"
+        home.mkdir()
+        for name, text in app_files:
+            path = app / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+        environment = {"HOME": "/Users/runner"}
+        benchmark.prepare_profile(BY_ID[editor_id], app, home, environment)
+        return home, environment
+
+    def test_home_based_profiles_move_home_and_library_into_the_trial(self):
+        for editor_id in ("lapce", "sublime"):
+            home, environment = self.prepare(editor_id)
+            self.assertEqual(environment["HOME"], str(home))
+            self.assertEqual(environment["CFFIXED_USER_HOME"], str(home))
+        self.assertEqual(set(benchmark.PROFILE_MARKERS), benchmark.HOME_PROFILE_IDS)
+
+    def test_intellij_keeps_bundled_vm_options_and_isolates_its_paths(self):
+        home, environment = self.prepare("intellij", [("Contents/bin/idea.vmoptions", "-Xmx2048m\n-XX:+UseG1GC\n")])
+        options = Path(environment["IDEA_VM_OPTIONS"]).read_text().splitlines()
+        self.assertEqual(options[:2], ["-Xmx2048m", "-XX:+UseG1GC"])
+        self.assertIn("-Djb.consents.confirmation.enabled=false", options)
+        self.assertIn(f"-Duser.home={home}", options)
+        properties = Path(environment["IDEA_PROPERTIES"]).read_text()
+        for name in ("config", "system", "plugins", "log"):
+            self.assertIn(f"idea.{name}.path={home / 'idea' / name}\n", properties)
+        self.assertIn('name="CHECK_NEEDED" value="false"', (home / "idea/config/options/updates.xml").read_text())
+
+    def test_eclipse_uses_a_private_configuration_and_workspace(self):
+        home, environment = self.prepare("eclipse", [("Contents/Eclipse/configuration/config.ini", "osgi=1\n")])
+        self.assertEqual((home / "eclipse-configuration/config.ini").read_text(), "osgi=1\n")
+        preferences = home / "eclipse-workspace/.metadata/.plugins/org.eclipse.core.runtime/.settings"
+        self.assertIn("showIntro=false", (preferences / "org.eclipse.ui.prefs").read_text())
+        self.assertEqual(environment["JAVA_TOOL_OPTIONS"], f"-Duser.home={home}")
+
+    def test_sublime_settings_disable_update_checks_and_session_restore(self):
+        home, _ = self.prepare("sublime")
+        settings = home / "Library/Application Support/Sublime Text/Packages/User/Preferences.sublime-settings"
+        self.assertEqual(json.loads(settings.read_text()), benchmark.SUBLIME_SETTINGS)
+
+
 class EntryPointTest(unittest.TestCase):
     def test_entry_point_is_only_checked_when_pinned(self):
         with tempfile.TemporaryDirectory() as directory:
