@@ -17,6 +17,10 @@ on:
         default: '120'
       typing-seconds:
         default: '60'
+      chrome-trace:
+        description: Diagnostic Chromium trace of LVCE typing trials (adds overhead; use with selected editors only)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -83,7 +87,8 @@ jobs:
             python3 scripts/benchmark.py --editor "${{ matrix.editor }}" \
               --repeats "${{ inputs.repeats || '3' }}" \
               --idle-seconds "${{ inputs.idle-seconds || '120' }}" \
-              --typing-seconds "${{ inputs.typing-seconds || '60' }}"
+              --typing-seconds "${{ inputs.typing-seconds || '60' }}" \
+              ${{ inputs.chrome-trace && '--chrome-trace-dir results/traces' || '' }}
           fi
       - uses: actions/upload-artifact@v5
         if: always() && steps.select.outputs.run == 'true'
@@ -109,13 +114,13 @@ jobs:
           pattern: energy-*
           path: results/editors
       - name: Build and validate report
-        if: needs.benchmark.result == 'success' && inputs.editors == ''
+        if: needs.benchmark.result == 'success' && inputs.editors == '' && !inputs.chrome-trace
         env:
           BENCHMARK_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           BENCHMARK_COMMIT: ${{ github.sha }}
         run: python3 scripts/report.py --run-url "$BENCHMARK_RUN_URL" --commit "$BENCHMARK_COMMIT"
       - name: Upload Pages artifact
-        if: needs.benchmark.result == 'success' && inputs.editors == '' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        if: needs.benchmark.result == 'success' && inputs.editors == '' && !inputs.chrome-trace && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v4
         with:
           path: .tmp/pages
@@ -125,7 +130,7 @@ jobs:
 
   deploy:
     name: Deploy Pages
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && inputs.editors == ''
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && inputs.editors == '' && !inputs.chrome-trace
     needs: [benchmark, report]
     runs-on: ubuntu-26.04
     permissions:
