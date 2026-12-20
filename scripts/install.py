@@ -90,7 +90,10 @@ def extract(entry, archive, destination):
     subprocess.run(["xattr", "-cr", str(app)], check=False)
     executable, info = app_executable(app)
     manifest = {"app": app.name, "executable": str(executable.relative_to(destination)),
-                "bundleId": info.get("CFBundleIdentifier"), "bundleVersion": info.get("CFBundleShortVersionString")}
+                "bundleId": info.get("CFBundleIdentifier"), "bundleVersion": info.get("CFBundleShortVersionString"),
+                # Shows whether the measured executable runs natively on the arm64 runner.
+                "architectures": subprocess.run(["lipo", "-archs", str(executable)], capture_output=True,
+                                                text=True, check=False).stdout.split()}
     electron_main = check_entry_point(entry, app)
     if electron_main:
         manifest["electronMain"] = electron_main

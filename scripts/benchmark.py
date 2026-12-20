@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import shutil
 import signal
 import sqlite3
 import subprocess
@@ -23,11 +24,37 @@ TYPING_WORD = "lorem "
 TYPING_MARKER = "lorem lorem"
 # The memory optimized LVCE build launches like the regular one.
 LVCE_IDS = {"lvce", "lvce-memory-optimized"}
-VSCODE_FAMILY = {"vscode", "cursor"}
+VSCODE_FAMILY = {"vscode", "cursor", "rscode"}
+# Editors without a profile flag read their settings from the home directory.
+# CoreFoundation ignores HOME but honors CFFIXED_USER_HOME, which also moves
+# ~/Library (application support and Java preferences) into the trial directory.
+HOME_PROFILE_IDS = {"intellij", "eclipse", "lapce", "sublime"}
+# Proof that an editor really used the trial home instead of the runner's.
+PROFILE_MARKERS = {
+    "intellij": "idea/log/idea.log",
+    "eclipse": "eclipse-workspace/.metadata/version.ini",
+    "lapce": "Library/Application Support/dev.lapce.Lapce-Stable",
+    "sublime": "Library/Application Support/Sublime Text/Installed Packages",
+}
 # Self-updates are not steady-state editor work: Cursor's ShipIt replaced its
 # own bundle in the middle of a measurement before this was set.
 VSCODE_SETTINGS = {"update.mode": "none"}
 THEIA_SETTINGS = {"security.workspace.trust.enabled": False, "workbench.startupEditor": "none"}
+SUBLIME_SETTINGS = {"update_check": False, "hot_exit": "disabled", "remember_open_files": False}
+# Appended to IntelliJ's bundled VM options. The consent properties skip the
+# data sharing and privacy policy prompts of a fresh profile.
+INTELLIJ_OPTIONS = (
+    "-Djb.consents.confirmation.enabled=false",
+    "-Djb.privacy.policy.text=<!--999.999-->",
+    "-Didea.trust.all.projects=true",
+    "-Didea.initially.ask.config=never",
+    "-Dide.show.tips.on.startup.default.value=false",
+)
+ECLIPSE_PREFERENCES = {
+    "org.eclipse.ui.prefs": "showIntro=false\n",
+    "org.eclipse.ui.ide.prefs": "SHOW_TIPS_AND_TRICKS=false\nEXIT_PROMPT_ON_CLOSE_LAST_WINDOW=false\n",
+    "org.eclipse.equinox.p2.ui.sdk.scheduler.prefs": "enabled=false\n",
+}
 CURSOR_WELCOME_VALUES = {
     "cursorai/donotchange/privacyMode": "true",
     "workbench.services.onFirstStartupService.isVeryFirstTime": "false",
@@ -79,6 +106,19 @@ def command_for(editor, executable, home, workspace, fixture):
         return [str(executable), "--user-data-dir", profile, str(fixture)]
     if editor_id == "theia":
         return [str(executable), str(workspace)]
+    if editor_id == "intellij":
+        # LightEdit (-e) opens the single file without creating or indexing a project.
+        return [str(executable), "nosplash", "dontReopenProjects", "-e", str(fixture)]
+    if editor_id == "eclipse":
+        # The fixture is sent to the running instance in after_ready: the macOS
+        # launcher ignores --launcher.openFile.
+        return [str(executable), "-nosplash", "-data", str(home / "eclipse-workspace"),
+                "-configuration", str(home / "eclipse-configuration")]
+    if editor_id == "lapce":
+        # Without --wait, Lapce relaunches itself detached and the launched process exits.
+        return [str(executable), "--new", "--wait", str(fixture)]
+    if editor_id == "sublime":
+        return [str(executable), str(fixture)]
     raise ValueError(f"no launch adapter for {editor_id}")
 
 
@@ -164,7 +204,38 @@ def prepare_cursor_profile(executable, home, workspace, environment):
                                CURSOR_WELCOME_VALUES.items())
 
 
-def prepare_profile(editor, home, environment):
+def prepare_profile(editor, app, home, environment):
+    if editor["id"] in HOME_PROFILE_IDS:
+        environment["HOME"] = str(home)
+        environment["CFFIXED_USER_HOME"] = str(home)
+    if editor["id"] == "intellij":
+        bundled = (app / "Contents/bin/idea.vmoptions").read_text().rstrip("\n").splitlines()
+        options = home / "idea.vmoptions"
+        options.write_text("\n".join([*bundled, *INTELLIJ_OPTIONS, f"-Duser.home={home}"]) + "\n")
+        (home / "idea.properties").write_text("".join(f"idea.{name}.path={home / 'idea' / name}\n"
+                                                      for name in ("config", "system", "plugins", "log")))
+        updates = home / "idea/config/options/updates.xml"
+        updates.parent.mkdir(parents=True)
+        updates.write_text('<application><component name="UpdatesConfigurable">'
+                           '<option name="CHECK_NEEDED" value="false" /></component></application>\n')
+        environment["IDEA_VM_OPTIONS"] = str(options)
+        environment["IDEA_PROPERTIES"] = str(home / "idea.properties")
+    if editor["id"] == "eclipse":
+        # A private copy of the configuration area keeps the OSGi cache out of the app bundle.
+        shutil.copytree(app / "Contents/Eclipse/configuration", home / "eclipse-configuration")
+        preferences = home / "eclipse-workspace/.metadata/.plugins/org.eclipse.core.runtime/.settings"
+        preferences.mkdir(parents=True)
+        for name, values in ECLIPSE_PREFERENCES.items():
+            (preferences / name).write_text("eclipse.preferences.version=1\n" + values)
+        # The launcher passes eclipse.ini's -vmargs to the in-process JVM; Java
+        # takes user.home from the passwd database, not HOME. Oomph opens the
+        # eclipse.org sponsor page in the browser on the first start of every
+        # fresh configuration unless org.eclipse.oomph.setup.donate is false.
+        environment["JAVA_TOOL_OPTIONS"] = f"-Duser.home={home} -Dorg.eclipse.oomph.setup.donate=false"
+    if editor["id"] == "sublime":
+        settings = home / "Library/Application Support/Sublime Text/Packages/User/Preferences.sublime-settings"
+        settings.parent.mkdir(parents=True)
+        settings.write_text(json.dumps(SUBLIME_SETTINGS, indent=2) + "\n")
     if editor["id"] in VSCODE_FAMILY:
         settings = home / "profile/User/settings.json"
         settings.parent.mkdir(parents=True, exist_ok=True)
@@ -178,7 +249,7 @@ def prepare_profile(editor, home, environment):
         environment["THEIA_CONFIG_DIR"] = str(config)
 
 
-def after_ready(editor, window_pid, fixture):
+def after_ready(editor, app, window_pid, fixture):
     """Bring the fixture into a focused editor where a launch argument cannot."""
     if editor["id"] == "zed":
         # Zed asks whether to trust the new worktree; Return accepts ("Trust and Continue").
@@ -194,6 +265,19 @@ def after_ready(editor, window_pid, fixture):
         time.sleep(2)
         osascript('tell application "System Events" to key code 36')
         time.sleep(3)
+    if editor["id"] == "eclipse":
+        # An open-documents Apple event to the running instance, as when a file is opened from Finder.
+        subprocess.run(["open", "-a", str(app), str(fixture)], check=True, capture_output=True)
+        time.sleep(5)
+
+
+def window_titles(pid):
+    """Window titles through Accessibility, as evidence of which document each editor shows."""
+    try:
+        return osascript(f'tell application "System Events" to get name of every window of '
+                         f'(first process whose unix id is {pid})')
+    except TrialError as error:
+        return f"unavailable: {error}"
 
 
 def screenshot(path):
@@ -253,7 +337,7 @@ def trial(editor, scenario, settle_seconds, sample_seconds, screens):
         stdout_path, stderr_path = home / "stdout.log", home / "stderr.log"
         process = None
         try:
-            prepare_profile(editor, home, environment)
+            prepare_profile(editor, app, home, environment)
             if editor["id"] == "cursor":
                 prepare_cursor_profile(executable, home, workspace, environment)
             with stdout_path.open("w") as stdout, stderr_path.open("w") as stderr:
@@ -262,7 +346,8 @@ def trial(editor, scenario, settle_seconds, sample_seconds, screens):
                                            start_new_session=True)
             window = wait_for_window(process, app, timeout=90)
             focus(window["pid"])
-            after_ready(editor, window["pid"], fixture)
+            after_ready(editor, app, window["pid"], fixture)
+            titles = window_titles(window["pid"])
             time.sleep(settle_seconds)
             screenshot(screens / f"{editor['id']}-{scenario}-ready.png")
             if scenario == "typing":
@@ -275,7 +360,10 @@ def trial(editor, scenario, settle_seconds, sample_seconds, screens):
                 screenshot(screens / f"{editor['id']}-{scenario}-end.png")
                 if TYPING_MARKER not in fixture.read_text():
                     raise TrialError("typed text was not saved to the fixture; keystrokes did not reach the editor")
-            result.update({"valid": True, "pid": process.pid, "windowOwnerPid": window["pid"]})
+            marker = PROFILE_MARKERS.get(editor["id"])
+            if marker and not (home / marker).exists():
+                raise TrialError(f"{marker} is missing; the editor did not use the trial profile")
+            result.update({"valid": True, "pid": process.pid, "windowOwnerPid": window["pid"], "windowTitles": titles})
             return result
         except (OSError, ValueError, TrialError, subprocess.SubprocessError) as error:
             screenshot(screens / f"{editor['id']}-{scenario}-error.png")
@@ -318,6 +406,7 @@ def main():
             results[scenario].append(result)
     payload = {
         "editor": editor,
+        "install": json.loads((APPS / editor["id"] / "install.json").read_text()),
         "source": source,
         "protocol": {"settleSeconds": args.settle_seconds, "idleSeconds": args.idle_seconds,
                       "typingSeconds": args.typing_seconds, "typing": f"'{TYPING_WORD}' once per second via System Events",
