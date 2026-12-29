@@ -57,7 +57,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-latest, macos-15, macos-15-intel]
+        runner: [macos-latest, macos-26, macos-15-intel]
     steps:
       - name: Host
         run: |
